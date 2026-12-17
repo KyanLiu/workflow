@@ -1,0 +1,59 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: workflow
+      POSTGRES_PASSWORD: workflow
+      POSTGRES_DB: workflow
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U workflow -d workflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      WF_DB_HOST: postgres
+      WF_DB_PORT: 5432
+      WF_DB_USER: workflow
+      WF_DB_PASSWORD: workflow
+      WF_DB_NAME: workflow
+      WF_AUTH_STATIC_TOKEN: ${WF_AUTH_STATIC_TOKEN:-dev-token-change-me}
+      WF_LANGFUSE_ENABLED: ${WF_LANGFUSE_ENABLED:-false}
+      WF_LANGFUSE_PUBLIC_KEY: ${WF_LANGFUSE_PUBLIC_KEY:-}
+      WF_LANGFUSE_SECRET_KEY: ${WF_LANGFUSE_SECRET_KEY:-}
+      WF_LANGFUSE_HOST: ${WF_LANGFUSE_HOST:-https://cloud.langfuse.com}
+      WF_MODEL_API_KEY: ${WF_MODEL_API_KEY:-}
+      WF_MODEL_NAME: ${WF_MODEL_NAME:-claude-sonnet-4-20250514}
+      WF_LOG_LEVEL: ${WF_LOG_LEVEL:-INFO}
+      WF_LOG_FORMAT: ${WF_LOG_FORMAT:-json}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8000/_/health', timeout=5).raise_for_status()"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      WF_DB_URL: postgresql://workflow:workflow@postgres:5432/workflow
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles:
+      - migrate
+
+volumes:
+  postgres_data:

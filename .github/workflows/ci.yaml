@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  lint:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Run mypy
+        run: python -m mypy src/workflow
+
+      - name: Run import-linter
+        run: python -c "from importlinter.cli import lint_imports_command; import sys; sys.argv = ['lint-imports']; lint_imports_command()"
+
+      - name: Run ruff check
+        run: python -m ruff check src tests
+
+      - name: Run ruff format check
+        run: python -m ruff format --check src tests
+
+  test-unit:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Run unit tests
+        run: python -m pytest tests/unit -v --tb=short
+
+  test-integration:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: workflow
+          POSTGRES_PASSWORD: workflow
+          POSTGRES_DB: workflow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -e ".[all]"
+
+      - name: Run migrations
+        env:
+          WF_DB_HOST: localhost
+          WF_DB_PORT: 5432
+          WF_DB_USER: workflow
+          WF_DB_PASSWORD: workflow
+          WF_DB_NAME: workflow
+        run: |
+          export WF_DB_URL="postgresql://workflow:workflow@localhost:5432/workflow"
+          alembic upgrade head
+
+      - name: Run integration tests
+        env:
+          WF_DB_HOST: localhost
+          WF_DB_PORT: 5432
+          WF_DB_USER: workflow
+          WF_DB_PASSWORD: workflow
+          WF_DB_NAME: workflow
+        run: python -m pytest tests/integration -v --tb=short

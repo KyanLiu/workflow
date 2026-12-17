@@ -5,13 +5,11 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from workflow.api.dependencies import get_session, get_user_context
+from workflow.api.dependencies import DbSession, CurrentUser
 from workflow.application.registry import ApprovalService
-from workflow.domain.protocols import UserContext
 
 router = APIRouter(prefix="/approvals")
 
@@ -52,8 +50,8 @@ class ApprovalResponse(BaseModel):
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_approval_request(
     request: CreateApprovalRequest,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> ApprovalResponse:
     """Create a new approval request for a tool call."""
     service = ApprovalService(session, user_ctx)
@@ -71,12 +69,12 @@ async def create_approval_request(
 
 @router.get("/pending")
 async def list_pending(
+    session: DbSession,
+    user_ctx: CurrentUser,
     agent_id: UUID | None = None,
     run_id: UUID | None = None,
     limit: int = 50,
     offset: int = 0,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
 ) -> list[ApprovalResponse]:
     """List pending approval requests."""
     service = ApprovalService(session, user_ctx)
@@ -92,8 +90,8 @@ async def list_pending(
 @router.get("/{request_id}")
 async def get_approval_request(
     request_id: UUID,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> ApprovalResponse:
     """Get an approval request by ID."""
     service = ApprovalService(session, user_ctx)
@@ -107,8 +105,8 @@ async def get_approval_request(
 async def approve_request(
     request_id: UUID,
     request: DecisionRequest,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> ApprovalResponse:
     """Approve a pending request."""
     service = ApprovalService(session, user_ctx)
@@ -124,8 +122,8 @@ async def approve_request(
 async def deny_request(
     request_id: UUID,
     request: DecisionRequest,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> ApprovalResponse:
     """Deny a pending request."""
     service = ApprovalService(session, user_ctx)
@@ -139,8 +137,8 @@ async def deny_request(
 
 @router.post("/process-expired")
 async def process_expired(
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> dict[str, int]:
     """Process and auto-deny expired approval requests."""
     service = ApprovalService(session, user_ctx)

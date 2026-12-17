@@ -5,14 +5,12 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from workflow.api.dependencies import get_session, get_user_context
+from workflow.api.dependencies import DbSession, CurrentUser
 from workflow.application.registry import ToolService
 from workflow.domain.models import ApprovalPolicy
-from workflow.domain.protocols import UserContext
 
 router = APIRouter(prefix="/tools")
 
@@ -83,8 +81,8 @@ class BindingResponse(BaseModel):
 @router.post("/packs", status_code=status.HTTP_201_CREATED)
 async def create_tool_pack(
     request: CreateToolPackRequest,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> ToolPackResponse:
     """Create a new tool pack."""
     service = ToolService(session, user_ctx)
@@ -98,10 +96,10 @@ async def create_tool_pack(
 
 @router.get("/packs")
 async def list_tool_packs(
+    session: DbSession,
+    user_ctx: CurrentUser,
     limit: int = 50,
     offset: int = 0,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
 ) -> list[ToolPackResponse]:
     """List all tool packs."""
     service = ToolService(session, user_ctx)
@@ -112,8 +110,8 @@ async def list_tool_packs(
 @router.get("/packs/{pack_id}")
 async def get_tool_pack(
     pack_id: UUID,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> ToolPackResponse:
     """Get a tool pack by ID."""
     service = ToolService(session, user_ctx)
@@ -130,8 +128,8 @@ async def get_tool_pack(
 async def create_tool(
     pack_id: UUID,
     request: CreateToolRequest,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> ToolResponse:
     """Create a new tool within a pack."""
     service = ToolService(session, user_ctx)
@@ -152,10 +150,10 @@ async def create_tool(
 @router.get("/packs/{pack_id}/tools")
 async def list_tools(
     pack_id: UUID,
+    session: DbSession,
+    user_ctx: CurrentUser,
     limit: int = 50,
     offset: int = 0,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
 ) -> list[ToolResponse]:
     """List all tools in a pack."""
     service = ToolService(session, user_ctx)
@@ -166,8 +164,8 @@ async def list_tools(
 @router.get("/{tool_id}")
 async def get_tool(
     tool_id: UUID,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> ToolResponse:
     """Get a tool by ID."""
     service = ToolService(session, user_ctx)
@@ -183,8 +181,8 @@ async def get_tool(
 @router.post("/bindings", status_code=status.HTTP_201_CREATED)
 async def create_binding(
     request: CreateBindingRequest,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> BindingResponse:
     """Create a binding between an agent version and a tool."""
     service = ToolService(session, user_ctx)

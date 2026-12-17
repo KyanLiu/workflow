@@ -5,13 +5,11 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from workflow.api.dependencies import get_session, get_user_context
+from workflow.api.dependencies import DbSession, CurrentUser
 from workflow.application.registry import AgentService
-from workflow.domain.protocols import UserContext
 
 router = APIRouter(prefix="/agents")
 
@@ -69,8 +67,8 @@ class AgentVersionResponse(BaseModel):
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_agent(
     request: CreateAgentRequest,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> AgentResponse:
     """Create a new agent with its initial version."""
     service = AgentService(session, user_ctx)
@@ -89,10 +87,10 @@ async def create_agent(
 
 @router.get("")
 async def list_agents(
+    session: DbSession,
+    user_ctx: CurrentUser,
     limit: int = 50,
     offset: int = 0,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
 ) -> list[AgentResponse]:
     """List all agents."""
     service = AgentService(session, user_ctx)
@@ -103,8 +101,8 @@ async def list_agents(
 @router.get("/{agent_id}")
 async def get_agent(
     agent_id: UUID,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> AgentResponse:
     """Get an agent by ID."""
     service = AgentService(session, user_ctx)
@@ -117,10 +115,10 @@ async def get_agent(
 @router.get("/{agent_id}/versions")
 async def list_versions(
     agent_id: UUID,
+    session: DbSession,
+    user_ctx: CurrentUser,
     limit: int = 50,
     offset: int = 0,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
 ) -> list[AgentVersionResponse]:
     """List all versions of an agent."""
     service = AgentService(session, user_ctx)
@@ -132,8 +130,8 @@ async def list_versions(
 async def save_version(
     agent_id: UUID,
     request: SaveVersionRequest,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> AgentVersionResponse:
     """Save a new version of an agent's configuration."""
     service = AgentService(session, user_ctx)
@@ -157,8 +155,8 @@ async def save_version(
 async def revert_to_version(
     agent_id: UUID,
     version_id: UUID,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> AgentVersionResponse:
     """Revert an agent to a previous version."""
     service = AgentService(session, user_ctx)

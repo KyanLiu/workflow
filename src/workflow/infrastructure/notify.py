@@ -96,6 +96,8 @@ class RegistryNotifier:
         raw_conn = await self._conn.get_raw_connection()
 
         # asyncpg connection
+        if raw_conn is None or raw_conn.dbapi_connection is None:
+            raise RuntimeError("Failed to get raw database connection")
         asyncpg_conn = raw_conn.dbapi_connection
 
         # Set up notification handler

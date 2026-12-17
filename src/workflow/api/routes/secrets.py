@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from workflow.api.dependencies import get_session, get_user_context
+from workflow.api.dependencies import DbSession, CurrentUser
 from workflow.application.registry import SecretService
 from workflow.domain.models import SecretScope
-from workflow.domain.protocols import UserContext
 
 router = APIRouter(prefix="/secrets")
 
@@ -63,8 +61,8 @@ class SecretValueResponse(BaseModel):
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_secret(
     request: CreateSecretRequest,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> SecretResponse:
     """Create a new secret."""
     service = SecretService(session, user_ctx)
@@ -92,12 +90,12 @@ async def create_secret(
 
 @router.get("")
 async def list_secrets(
+    session: DbSession,
+    user_ctx: CurrentUser,
     scope: str | None = None,
     scope_id: UUID | None = None,
     limit: int = 50,
     offset: int = 0,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
 ) -> list[SecretResponse]:
     """List secrets, optionally filtered by scope."""
     service = SecretService(session, user_ctx)
@@ -121,8 +119,8 @@ async def list_secrets(
 @router.get("/{secret_id}")
 async def get_secret(
     secret_id: UUID,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> SecretResponse:
     """Get a secret by ID (metadata only, not value)."""
     service = SecretService(session, user_ctx)
@@ -135,9 +133,9 @@ async def get_secret(
 @router.get("/{secret_id}/value")
 async def read_secret_value(
     secret_id: UUID,
+    session: DbSession,
+    user_ctx: CurrentUser,
     version: int | None = None,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
 ) -> SecretValueResponse:
     """Read a secret's decrypted value (audited)."""
     service = SecretService(session, user_ctx)
@@ -153,8 +151,8 @@ async def read_secret_value(
 async def rotate_secret(
     secret_id: UUID,
     request: RotateSecretRequest,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
+    session: DbSession,
+    user_ctx: CurrentUser,
 ) -> SecretVersionResponse:
     """Rotate a secret to a new value."""
     service = SecretService(session, user_ctx)
@@ -169,10 +167,10 @@ async def rotate_secret(
 @router.get("/{secret_id}/versions")
 async def list_secret_versions(
     secret_id: UUID,
+    session: DbSession,
+    user_ctx: CurrentUser,
     limit: int = 50,
     offset: int = 0,
-    session: AsyncSession = Depends(get_session),
-    user_ctx: UserContext = Depends(get_user_context),
 ) -> list[SecretVersionResponse]:
     """List all versions of a secret."""
     service = SecretService(session, user_ctx)

@@ -9,7 +9,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from workflow.api.routes import chat, feedback, health, threads
+from workflow.api.routes import agents, approvals, chat, feedback, health, secrets, threads, tools
 from workflow.infrastructure import get_settings
 from workflow.infrastructure.database import create_engine, async_session_factory
 from workflow.infrastructure.database.connection import close_engine
@@ -73,6 +73,12 @@ def create_app() -> FastAPI:
     app.include_router(threads.router, prefix="/v1", tags=["threads"])
     app.include_router(chat.router, prefix="/v1", tags=["chat"])
     app.include_router(feedback.router, prefix="/v1", tags=["feedback"])
+
+    # Registry routes
+    app.include_router(agents.router, prefix="/v1", tags=["agents"])
+    app.include_router(tools.router, prefix="/v1", tags=["tools"])
+    app.include_router(secrets.router, prefix="/v1", tags=["secrets"])
+    app.include_router(approvals.router, prefix="/v1", tags=["approvals"])
 
     # Scaffolded /v1/call/{agent_id} - 404s until piece 2
     from workflow.api.routes import call

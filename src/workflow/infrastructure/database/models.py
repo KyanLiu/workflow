@@ -13,6 +13,7 @@ from sqlalchemy import (
     Float,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     func,
@@ -164,5 +165,204 @@ class SettingsRow(Base):
     langfuse_host: Mapped[str | None] = mapped_column(String(500), nullable=True)
     audit_retention_days: Mapped[int] = mapped_column(Integer, nullable=False, default=90)
     trace_retention_days: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    approval_auto_deny_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+# =============================================================================
+# Registry tables - agents, tools, secrets, approvals
+# =============================================================================
+
+
+class AgentRow(Base):
+    """
+    Agent table - the agent entity itself.
+
+    Top-only shape: no kind enum. Sub-orchestrator schema deferred.
+    """
+
+    __tablename__ = "agents"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    owner_id: Mapped[str] = mapped_column(String(255), nullable=False, default="owner_default")
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False, default="tenant_default")
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    active_version_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("ix_agents_owner_tenant", "owner_id", "tenant_id"),
+        Index("ix_agents_name", "tenant_id", "name", unique=True),
+    )
+
+
+class AgentVersionRow(Base):
+    """
+    Agent version table - versioned configuration.
+
+    Rollback creates a new version pointing back to the reverted one.
+    """
+
+    __tablename__ = "agent_versions"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    agent_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(255), nullable=False, default="owner_default")
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False, default="tenant_default")
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    system_prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    model: Mapped[str] = mapped_column(String(255), nullable=False)
+    sync_budget: Mapped[int] = mapped_column(Integer, nullable=False, default=25)
+    async_budget: Mapped[int] = mapped_column(Integer, nullable=False, default=80)
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    reverted_from_version_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    created_by: Mapped[str] = mapped_column(String(255), nullable=False, default="system")
+
+    __table_args__ = (
+        Index("ix_agent_versions_agent_id", "agent_id"),
+        Index("ix_agent_versions_agent_version", "agent_id", "version", unique=True),
+        Index("ix_agent_versions_owner_tenant", "owner_id", "tenant_id"),
+    )
+
+
+class ToolPackRow(Base):
+    """Tool pack table - groups of related tools."""
+
+    __tablename__ = "tool_packs"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    owner_id: Mapped[str] = mapped_column(String(255), nullable=False, default="owner_default")
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False, default="tenant_default")
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("ix_tool_packs_owner_tenant", "owner_id", "tenant_id"),
+        Index("ix_tool_packs_name", "tenant_id", "name", unique=True),
+    )
+
+
+class ToolRow(Base):
+    """Tool table - individual tools within packs."""
+
+    __tablename__ = "tools"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    tool_pack_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(255), nullable=False, default="owner_default")
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False, default="tenant_default")
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    schema_: Mapped[dict[str, Any]] = mapped_column("schema", JSONB, nullable=False, default=dict)
+    is_read_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("ix_tools_tool_pack_id", "tool_pack_id"),
+        Index("ix_tools_pack_name", "tool_pack_id", "name", unique=True),
+        Index("ix_tools_owner_tenant", "owner_id", "tenant_id"),
+    )
+
+
+class AgentToolBindingRow(Base):
+    """Agent tool binding table - which tools an agent version can use."""
+
+    __tablename__ = "agent_tool_bindings"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    agent_version_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    tool_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(255), nullable=False, default="owner_default")
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False, default="tenant_default")
+    approval_policy: Mapped[str] = mapped_column(String(50), nullable=False, default="required")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        Index("ix_bindings_agent_version", "agent_version_id"),
+        Index("ix_bindings_tool", "tool_id"),
+        Index("ix_bindings_version_tool", "agent_version_id", "tool_id", unique=True),
+        Index("ix_bindings_owner_tenant", "owner_id", "tenant_id"),
+    )
+
+
+class SecretRow(Base):
+    """Secret table - secrets with scope and versioning."""
+
+    __tablename__ = "secrets"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    owner_id: Mapped[str] = mapped_column(String(255), nullable=False, default="owner_default")
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False, default="tenant_default")
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    scope: Mapped[str] = mapped_column(String(50), nullable=False, default="global")
+    scope_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True)
+    current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("ix_secrets_owner_tenant", "owner_id", "tenant_id"),
+        Index("ix_secrets_name", "tenant_id", "name", unique=True),
+        Index("ix_secrets_scope", "scope", "scope_id"),
+    )
+
+
+class SecretVersionRow(Base):
+    """Secret version table - versioned encrypted values."""
+
+    __tablename__ = "secret_versions"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    secret_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(255), nullable=False, default="owner_default")
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False, default="tenant_default")
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    encrypted_value: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    value_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    created_by: Mapped[str] = mapped_column(String(255), nullable=False, default="system")
+
+    __table_args__ = (
+        Index("ix_secret_versions_secret_id", "secret_id"),
+        Index("ix_secret_versions_secret_version", "secret_id", "version", unique=True),
+        Index("ix_secret_versions_owner_tenant", "owner_id", "tenant_id"),
+    )
+
+
+class ApprovalRequestRow(Base):
+    """
+    Approval request table - pending approval queue.
+
+    Auto-denies after auto_deny_at (default: 7 days from creation).
+    """
+
+    __tablename__ = "approval_requests"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    owner_id: Mapped[str] = mapped_column(String(255), nullable=False, default="owner_default")
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False, default="tenant_default")
+    run_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    agent_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    agent_version_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    tool_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    arguments: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decided_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    auto_deny_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        Index("ix_approval_requests_owner_tenant", "owner_id", "tenant_id"),
+        Index("ix_approval_requests_run", "run_id"),
+        Index("ix_approval_requests_agent", "agent_id"),
+        Index("ix_approval_requests_status", "status"),
+    )
